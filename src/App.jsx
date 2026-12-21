@@ -98,7 +98,7 @@ const MathCheck = ({ check }) => {
   return (
     <div style={{ marginTop: 8 }}>
       <div>
-        Final number check: {check.checked} calculated {check.checked === 1 ? "answer" : "answers"} recalculated
+        Final number check: {check.checked} {check.checked === 1 ? "calculation" : "calculations"} rechecked by calculator
         {check.corrected > 0 ? `, ${check.corrected} corrected before you saw it` : ""}.
         {check.unreadable > 0 ? ` ${check.unreadable} could not be checked by calculator.` : ""}
       </div>
@@ -106,7 +106,7 @@ const MathCheck = ({ check }) => {
         <div style={{ marginTop: 6, color: "#b35900", background: "#fff4e5", borderRadius: 6, padding: "8px 10px" }}>
           <strong>Fix these before using with students:</strong>
           {check.wrong.map((w, i) => (
-            <div key={i}>"{w.quote}" should be {w.correct}</div>
+            <div key={i}>"{w.quote}" {w.claim ? "is backwards. The calculator says" : "should be"} {w.correct}</div>
           ))}
         </div>
       )}
@@ -268,7 +268,11 @@ export default function App() {
       setResult(json.text);
       setVerificationRan(json.verificationRan);
       setVerificationType(json.verificationType || "");
-      setComputationalPassed(json.computationalPassed);
+      setComputationalPassed(
+        json.computationalPassed === false && json.mathCheck?.status === "clean" && json.mathCheck.checked > 0 && !json.mathCheck.unreadable
+          ? "recheck"
+          : json.computationalPassed
+      );
       setVerificationNotes(json.verificationNotes || "");
       setMathCheck(json.mathCheck || null);
       if (json.remaining !== undefined) setRemaining(json.remaining);
@@ -365,7 +369,8 @@ export default function App() {
         </div>
       );
     }
-    const msg = verificationType === "both" ? "Facts checked by web search and math solved two ways before writing."
+    const msg = computationalPassed === "recheck" ? "Every calculation in this assignment was rechecked by calculator."
+      : verificationType === "both" ? "Facts checked by web search and math solved two ways before writing."
       : verificationType === "math" ? "Math solved two ways before writing."
       : verificationType === "facts" ? "Facts checked by web search before writing."
       : "Quick check of your pasted assignment completed.";
