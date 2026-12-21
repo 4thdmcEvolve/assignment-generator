@@ -300,18 +300,22 @@ export default function App() {
     </div>
   ) : null;
 
+  // The box sits on a white card on desktop and on the navy page on mobile.
   const VerifBox = () => {
+    const quiet = isDesktop ? "#555" : "rgba(255,255,255,0.6)";
+    const amber = isDesktop ? "#9a4c00" : "#ffb066";
+    const line = isDesktop ? "1px solid rgba(0,0,0,0.12)" : "1px solid rgba(255,255,255,0.1)";
     const style = { borderRadius: 12, padding: "14px 16px", marginBottom: 16, fontSize: 12, lineHeight: 1.6 };
     if (verificationType === "trusted-source") {
       return (
-        <div style={{ ...style, background: "rgba(27,58,107,0.3)", border: "1px solid rgba(201,168,76,0.2)", color: "rgba(255,255,255,0.6)" }}>
+        <div style={{ ...style, background: isDesktop ? "rgba(27,58,107,0.06)" : "rgba(27,58,107,0.3)", border: "1px solid rgba(201,168,76,0.2)", color: quiet }}>
           This content was already verified when it was originally generated. No additional verification was needed.
         </div>
       );
     }
     if (verificationType === "claims-unchecked") {
       return (
-        <div style={{ ...style, background: "rgba(255,176,102,0.12)", border: "1px solid rgba(255,176,102,0.4)", color: "#ffb066" }}>
+        <div style={{ ...style, background: "rgba(255,176,102,0.12)", border: "1px solid rgba(255,176,102,0.4)", color: amber }}>
           <strong>Contains facts or numbers that were not checked.</strong> Short warm-ups and exit tickets skip the full check. Look it over before using with students.
           <CheckNotes notes={verificationNotes} />
         </div>
@@ -319,14 +323,14 @@ export default function App() {
     }
     if (!verificationRan || verificationType === "none") {
       return (
-        <div style={{ ...style, background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "rgba(255,255,255,0.5)" }}>
+        <div style={{ ...style, background: "rgba(255,255,255,0.04)", border: line, color: quiet }}>
           No verification pass was needed for this assignment type or content.
         </div>
       );
     }
     if (computationalPassed === false) {
       return (
-        <div style={{ ...style, background: "rgba(255,176,102,0.12)", border: "1px solid rgba(255,176,102,0.4)", color: "#ffb066" }}>
+        <div style={{ ...style, background: "rgba(255,176,102,0.12)", border: "1px solid rgba(255,176,102,0.4)", color: amber }}>
           <strong>Math could not be independently verified.</strong> Simpler or generic examples were used. Review before distributing to students.
           <CheckNotes notes={verificationNotes} />
         </div>
@@ -337,8 +341,8 @@ export default function App() {
       : verificationType === "facts" ? "Facts checked by web search before writing."
       : "Quick check of your pasted assignment completed.";
     return (
-      <div style={{ ...style, background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "rgba(255,255,255,0.5)" }}>
-        <strong style={{ color: GOLD }}>{msg}</strong>
+      <div style={{ ...style, background: "rgba(255,255,255,0.04)", border: line, color: quiet }}>
+        <strong style={{ color: isDesktop ? NAVY : GOLD }}>{msg}</strong>
         <CheckNotes notes={verificationNotes} />
       </div>
     );
