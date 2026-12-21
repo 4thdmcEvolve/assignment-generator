@@ -31,7 +31,8 @@
 // Human touchpoints: source selector, type selector, question count, factual checkbox.
 
 import { loadSubscriber, limitMessage, countGeneration } from './_subscriber.js';
-import { callAnthropic, mathPassed, CHECK_MODEL, WRITE_MODEL, CHECK_FAILED, WRITE_FAILED } from './_anthropic.js';
+import { callAnthropic, mathPassed, CHECK_MODEL, WRITE_MODEL, CHECK_FAILED, WRITE_FAILED, claimsOf, factReport, cleanOutput, teacherNotes } from './_anthropic.js';
+import { checkNumbers } from './_mathcheck.js';
 
 function getTypeInstructions(type, questionCount) {
   const map = {
@@ -82,6 +83,7 @@ export default async function handler(req, res) {
   } = req.body || {};
 
   // ── SUBSCRIBER VALIDATION VIA REDIS ───────────────────────────────────
+  const startedAt = Date.now();
   const sub = await loadSubscriber(toolkitPassword, 'asg');
   if (sub.error) {
     return res.status(sub.error.status).json({ error: { message: sub.error.message, code: sub.error.code } });
@@ -116,6 +118,8 @@ export default async function handler(req, res) {
   const outputFormat = getOutputFormat(assignmentType, safeQuestionCount);
 
   let verificationBlock = '';
+  let passAText = '';
+  let factualNotes = '';
   let usageRule = '';
   let verificationType = 'none';
   let computationalPassed = null;
@@ -225,17 +229,17 @@ or just: NOTHING TO VERIFY`;
         usageRule = 'Write naturally for this topic and grade level.';
         verificationType = 'none';
       } else {
-        let factualNotes = '';
         let compNotes = '';
 
         // ── FACTUAL VERIFICATION ──────────────────────────────────────
-        if (hasFactual) {
+        let factsFailed = false;
+        const checkFacts = async () => {
           const factCheckPrompt = `The following claims were identified in lesson content and need verification via web search.
 
 Check EVERY claim, but report concisely: do NOT explain or describe claims that are simply confirmed accurate. Only give detail on claims that are INCORRECT or that need an important NUANCE a teacher should know before presenting to students.
 
 CLAIMS TO VERIFY:
-${classification}
+${claimsOf('FACTUAL', classification)}
 
 CONTENT (for reference):
 ${contentForGen}
@@ -254,18 +258,18 @@ FLAGGED CLAIMS:
             prompt: factCheckPrompt,
             useWebSearch: true,
           });
-          if (!factResult.ok) return res.status(502).json({ error: { message: CHECK_FAILED } });
-          factualNotes = factResult.text;
-        }
+          if (!factResult.ok) { factsFailed = true; return; }
+          factualNotes = factReport(factResult.text);
+        };
 
         // ── COMPUTATIONAL VERIFICATION (two method-diverse passes) ────
-        if (hasComputational) {
-          const solvePrompt = `Solve the computational content in this lesson, showing full step-by-step work for each.
+        const checkMath = async () => {
+          const solvePrompt = `Solve the computational content in this lesson, with brief working for each.
 
 Go back to the CONTENT below and find every SPECIFIC numeric scenario actually written in it. Solve each one using its EXACT original numbers.
 
 COMPUTATIONAL CLAIMS IDENTIFIED:
-${classification}
+${claimsOf('COMPUTATIONAL', classification)}
 
 CONTENT (the authoritative source for exact numbers):
 ${contentForGen}
@@ -273,7 +277,7 @@ ${contentForGen}
 For each individual numeric scenario, output EXACTLY these four lines, in this order, with no line ever left blank:
 Problem: [restate it with its EXACT original numbers]
 Method used: [name the method]
-Worked solution: [full steps]
+Worked solution: [key steps only, two lines at most]
 Answer: [the final numeric answer — this line is REQUIRED and must always contain the actual answer value]`;
 
           const passA = await callAnthropic({
@@ -282,7 +286,7 @@ Answer: [the final numeric answer — this line is REQUIRED and must always cont
             prompt: solvePrompt,
           });
 
-          const passAText = passA.ok ? passA.text : '';
+          passAText = passA.ok ? passA.text : '';
 
           const verifyPrompt = `Below are solved problems with their answers. Independently verify each answer using a DIFFERENT method than was likely used originally — if factoring was used, verify by expanding; if substitution was used, verify by solving directly; if one formula was used, verify with an alternate formula or by working backward.
 
@@ -294,7 +298,7 @@ ${passAText}
 For each problem, output:
 Problem: [restate it]
 Verification method used: [different from original]
-Verification work: [show it]
+Verification work: [key steps only, two lines at most]
 Result: CONFIRMED or INCORRECT (if incorrect, state the correct answer)`;
 
           const passB = await callAnthropic({
@@ -309,7 +313,11 @@ Result: CONFIRMED or INCORRECT (if incorrect, state the correct answer)`;
           compNotes = computationalPassed
             ? `${passAText}\n\n--- Independently re-verified using a different method: ---\n${passBText}`
             : `Verification found a discrepancy and could not confirm all problems independently. Original work:\n${passAText}\n\nVerification attempt:\n${passBText}`;
-        }
+        };
+
+        // Both checks run at the same time to shorten the wait.
+        await Promise.all([hasFactual && checkFacts(), hasComputational && checkMath()]);
+        if (factsFailed) return res.status(502).json({ error: { message: CHECK_FAILED } });
 
         // ── SET VERIFICATION BLOCK AND USAGE RULES ───────────────────
         if (hasFactual && hasComputational) {
@@ -366,14 +374,16 @@ Write the complete assignment now. Do not stop early or leave any section as a p
 
     // ── DECREMENT USAGE IN REDIS ───────────────────────────────────────
 
+    const { text, mathCheck } = await checkNumbers(cleanOutput(genResult.text), startedAt);
     const remaining = await countGeneration(sub);
 
     return res.status(200).json({
-      text: genResult.text,
+      text,
+      mathCheck,
       verificationRan,
       verificationType,
       computationalPassed: assignmentType !== 'rubric' && !SHORT_FORM.includes(assignmentType) ? computationalPassed : null,
-      verificationNotes: verificationBlock,
+      verificationNotes: teacherNotes(factualNotes, passAText) || verificationBlock,
       remaining,
       limit: sub.limit,
     });

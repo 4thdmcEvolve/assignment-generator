@@ -90,6 +90,30 @@ const renderResult = (text) =>
     return <div key={i} style={{ fontSize: 14, color: "#444", lineHeight: 1.7, margin: "3px 0" }}>{t}</div>;
   });
 
+const MathCheck = ({ check }) => {
+  if (!check) return null;
+  if (check.status === "unfinished") {
+    return <div style={{ marginTop: 8 }}><strong>The final number check did not finish.</strong> Check the calculations before using with students.</div>;
+  }
+  return (
+    <div style={{ marginTop: 8 }}>
+      <div>
+        Final number check: {check.checked} calculated {check.checked === 1 ? "answer" : "answers"} recalculated
+        {check.corrected > 0 ? `, ${check.corrected} corrected before you saw it` : ""}.
+        {check.unreadable > 0 ? ` ${check.unreadable} could not be checked by calculator.` : ""}
+      </div>
+      {check.wrong.length > 0 && (
+        <div style={{ marginTop: 6, color: "#b35900", background: "#fff4e5", borderRadius: 6, padding: "8px 10px" }}>
+          <strong>Fix these before using with students:</strong>
+          {check.wrong.map((w, i) => (
+            <div key={i}>"{w.quote}" should be {w.correct}</div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
 const CheckNotes = ({ notes }) => notes ? (
   <details style={{ marginTop: 8 }}>
     <summary style={{ cursor: "pointer", fontWeight: 700 }}>See what was checked and anything flagged</summary>
@@ -121,6 +145,7 @@ export default function App() {
   const [verificationType, setVerificationType] = useState("");
   const [computationalPassed, setComputationalPassed] = useState(null);
   const [verificationNotes, setVerificationNotes] = useState("");
+  const [mathCheck, setMathCheck] = useState(null);
 
   const [unlocked, setUnlocked] = useState(
     typeof window !== "undefined" && localStorage.getItem("toolkit_unlocked") === "yes"
@@ -245,6 +270,7 @@ export default function App() {
       setVerificationType(json.verificationType || "");
       setComputationalPassed(json.computationalPassed);
       setVerificationNotes(json.verificationNotes || "");
+      setMathCheck(json.mathCheck || null);
       if (json.remaining !== undefined) setRemaining(json.remaining);
       if (json.limit !== undefined) setLimit(json.limit);
 
@@ -285,13 +311,13 @@ export default function App() {
   const isPreviousSource = source === "previous";
 
   const timingNote = loading
-    ? "Running verification and building your assignment — this may take up to 60-90 seconds. No need to refresh or click again."
+    ? "Running verification and building your assignment — this may take up to 3 minutes. No need to refresh or click again."
     : isQuickGen
     ? "This generation goes straight to building — no full verification pass needed."
     : isPreviousSource
     ? "A light check runs on this content before generating the new assignment type."
     : source && assignmentType
-    ? "Generation includes verification passes. May take 60-90 seconds depending on content complexity."
+    ? "Generation includes verification passes. May take up to 3 minutes depending on content complexity."
     : "Select a source and assignment type to begin.";
 
   const RemainingBadge = () => remaining !== null ? (
@@ -302,6 +328,7 @@ export default function App() {
 
   // The box sits on a white card on desktop and on the navy page on mobile.
   const VerifBox = () => {
+    const numbers = <MathCheck check={mathCheck} />;
     const quiet = isDesktop ? "#555" : "rgba(255,255,255,0.6)";
     const amber = isDesktop ? "#9a4c00" : "#ffb066";
     const line = isDesktop ? "1px solid rgba(0,0,0,0.12)" : "1px solid rgba(255,255,255,0.1)";
@@ -309,7 +336,8 @@ export default function App() {
     if (verificationType === "trusted-source") {
       return (
         <div style={{ ...style, background: isDesktop ? "rgba(27,58,107,0.06)" : "rgba(27,58,107,0.3)", border: "1px solid rgba(201,168,76,0.2)", color: quiet }}>
-          This content was already verified when it was originally generated. No additional verification was needed.
+          This content was already verified when it was originally generated. The source was not checked again.
+          {numbers}
         </div>
       );
     }
@@ -317,22 +345,23 @@ export default function App() {
       return (
         <div style={{ ...style, background: "rgba(255,176,102,0.12)", border: "1px solid rgba(255,176,102,0.4)", color: amber }}>
           <strong>Contains facts or numbers that were not checked.</strong> Short warm-ups and exit tickets skip the full check. Look it over before using with students.
-          <CheckNotes notes={verificationNotes} />
+          {numbers}<CheckNotes notes={verificationNotes} />
         </div>
       );
     }
     if (!verificationRan || verificationType === "none") {
       return (
         <div style={{ ...style, background: "rgba(255,255,255,0.04)", border: line, color: quiet }}>
-          No verification pass was needed for this assignment type or content.
+          No fact check was needed for this assignment type or content.
+          {numbers}
         </div>
       );
     }
     if (computationalPassed === false) {
       return (
         <div style={{ ...style, background: "rgba(255,176,102,0.12)", border: "1px solid rgba(255,176,102,0.4)", color: amber }}>
-          <strong>Math could not be independently verified.</strong> Simpler or generic examples were used. Review before distributing to students.
-          <CheckNotes notes={verificationNotes} />
+          <strong>The sample math could not be confirmed two ways before writing.</strong> Look over the examples before using with students.
+          {numbers}<CheckNotes notes={verificationNotes} />
         </div>
       );
     }
@@ -343,7 +372,7 @@ export default function App() {
     return (
       <div style={{ ...style, background: "rgba(255,255,255,0.04)", border: line, color: quiet }}>
         <strong style={{ color: isDesktop ? NAVY : GOLD }}>{msg}</strong>
-        <CheckNotes notes={verificationNotes} />
+        {numbers}<CheckNotes notes={verificationNotes} />
       </div>
     );
   };
