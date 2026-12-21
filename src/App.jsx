@@ -90,6 +90,13 @@ const renderResult = (text) =>
     return <div key={i} style={{ fontSize: 14, color: "#444", lineHeight: 1.7, margin: "3px 0" }}>{t}</div>;
   });
 
+const CheckNotes = ({ notes }) => notes ? (
+  <details style={{ marginTop: 8 }}>
+    <summary style={{ cursor: "pointer", fontWeight: 700 }}>See what was checked and anything flagged</summary>
+    <div style={{ whiteSpace: "pre-wrap", marginTop: 8, maxHeight: 260, overflowY: "auto" }}>{notes}</div>
+  </details>
+) : null;
+
 export default function App() {
   const isDesktop = useMediaQuery("(min-width: 768px)");
 
@@ -113,6 +120,7 @@ export default function App() {
   const [verificationRan, setVerificationRan] = useState(false);
   const [verificationType, setVerificationType] = useState("");
   const [computationalPassed, setComputationalPassed] = useState(null);
+  const [verificationNotes, setVerificationNotes] = useState("");
 
   const [unlocked, setUnlocked] = useState(
     typeof window !== "undefined" && localStorage.getItem("toolkit_unlocked") === "yes"
@@ -136,6 +144,20 @@ export default function App() {
     ...extra,
   });
 
+  // Returning subscribers skip the code screen, so load their remaining count.
+  useEffect(() => {
+    const saved = localStorage.getItem("toolkit_password");
+    if (!unlocked || !saved) return;
+    fetch("/api/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: saved }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d) { setRemaining(d.remaining); setLimit(d.limit); } })
+      .catch(() => {});
+  }, []);
+
   const tryUnlock = async () => {
     if (!pwInput.trim() || authChecking) return;
     setAuthChecking(true);
@@ -153,8 +175,10 @@ export default function App() {
         setRemaining(data.remaining);
         setLimit(data.limit);
         setUnlocked(true);
+      } else if (r.status === 401) {
+        setAuthError("That access code did not match. Check it and try again.");
       } else {
-        setAuthError("Incorrect access code. Try again.");
+        setAuthError("We could not check your code right now. Try again in a minute.");
       }
     } catch {
       setAuthError("Connection error. Try again.");
@@ -220,6 +244,7 @@ export default function App() {
       setVerificationRan(json.verificationRan);
       setVerificationType(json.verificationType || "");
       setComputationalPassed(json.computationalPassed);
+      setVerificationNotes(json.verificationNotes || "");
       if (json.remaining !== undefined) setRemaining(json.remaining);
       if (json.limit !== undefined) setLimit(json.limit);
 
@@ -284,6 +309,14 @@ export default function App() {
         </div>
       );
     }
+    if (verificationType === "claims-unchecked") {
+      return (
+        <div style={{ ...style, background: "rgba(255,176,102,0.12)", border: "1px solid rgba(255,176,102,0.4)", color: "#ffb066" }}>
+          <strong>Contains facts or numbers that were not checked.</strong> Short warm-ups and exit tickets skip the full check. Look it over before using with students.
+          <CheckNotes notes={verificationNotes} />
+        </div>
+      );
+    }
     if (!verificationRan || verificationType === "none") {
       return (
         <div style={{ ...style, background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "rgba(255,255,255,0.5)" }}>
@@ -295,16 +328,18 @@ export default function App() {
       return (
         <div style={{ ...style, background: "rgba(255,176,102,0.12)", border: "1px solid rgba(255,176,102,0.4)", color: "#ffb066" }}>
           <strong>Math could not be independently verified.</strong> Simpler or generic examples were used. Review before distributing to students.
+          <CheckNotes notes={verificationNotes} />
         </div>
       );
     }
-    const msg = verificationType === "both" ? "Facts and math both verified before generation."
-      : verificationType === "math" ? "Math independently verified using two methods."
-      : verificationType === "facts" ? "Facts verified via web search."
-      : "Content check completed.";
+    const msg = verificationType === "both" ? "Facts checked by web search and math solved two ways before writing."
+      : verificationType === "math" ? "Math solved two ways before writing."
+      : verificationType === "facts" ? "Facts checked by web search before writing."
+      : "Quick check of your pasted assignment completed.";
     return (
       <div style={{ ...style, background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "rgba(255,255,255,0.5)" }}>
         <strong style={{ color: GOLD }}>{msg}</strong>
+        <CheckNotes notes={verificationNotes} />
       </div>
     );
   };
