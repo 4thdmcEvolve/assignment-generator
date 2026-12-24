@@ -32,7 +32,7 @@
 
 import { loadSubscriber, limitMessage, countGeneration } from './_subscriber.js';
 import { callAnthropic, mathPassed, CHECK_MODEL, WRITE_MODEL, CHECK_FAILED, WRITE_FAILED, claimsOf, factReport, cleanOutput, teacherNotes } from './_anthropic.js';
-import { checkNumbers } from './_mathcheck.js';
+import { finishText } from './_review.js';
 
 function getTypeInstructions(type, questionCount) {
   const map = {
@@ -374,7 +374,7 @@ Write the complete assignment now. Do not stop early or leave any section as a p
 
     // ── DECREMENT USAGE IN REDIS ───────────────────────────────────────
 
-    const { text, mathCheck } = await checkNumbers(cleanOutput(genResult.text), startedAt);
+    const { text, mathCheck, readNote } = await finishText(cleanOutput(genResult.text), startedAt);
     const remaining = await countGeneration(sub);
 
     return res.status(200).json({
@@ -383,7 +383,7 @@ Write the complete assignment now. Do not stop early or leave any section as a p
       verificationRan,
       verificationType,
       computationalPassed: assignmentType !== 'rubric' && !SHORT_FORM.includes(assignmentType) ? computationalPassed : null,
-      verificationNotes: teacherNotes(factualNotes, passAText) || verificationBlock,
+      verificationNotes: [readNote, teacherNotes(factualNotes, passAText) || verificationBlock].filter(Boolean).join('\n\n'),
       remaining,
       limit: sub.limit,
     });

@@ -341,7 +341,7 @@ export default function App() {
       return (
         <div style={{ ...style, background: isDesktop ? "rgba(27,58,107,0.06)" : "rgba(27,58,107,0.3)", border: "1px solid rgba(201,168,76,0.2)", color: quiet }}>
           This content was already verified when it was originally generated. The source was not checked again.
-          {numbers}
+          {numbers}<CheckNotes notes={verificationNotes} />
         </div>
       );
     }
@@ -357,7 +357,7 @@ export default function App() {
       return (
         <div style={{ ...style, background: "rgba(255,255,255,0.04)", border: line, color: quiet }}>
           No fact check was needed for this assignment type or content.
-          {numbers}
+          {numbers}<CheckNotes notes={verificationNotes} />
         </div>
       );
     }
