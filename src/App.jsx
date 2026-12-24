@@ -348,7 +348,7 @@ export default function App() {
     if (verificationType === "claims-unchecked") {
       return (
         <div style={{ ...style, background: "rgba(255,176,102,0.12)", border: "1px solid rgba(255,176,102,0.4)", color: amber }}>
-          <strong>Contains facts or numbers that were not checked.</strong> Short warm-ups and exit tickets skip the full check. Look it over before using with students.
+          <strong>May contain facts or numbers that were not looked up.</strong> Look it over before using with students.
           {numbers}<CheckNotes notes={verificationNotes} />
         </div>
       );

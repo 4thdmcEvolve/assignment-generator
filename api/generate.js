@@ -24,7 +24,7 @@
 //    to generation. If claims detected, runs a light check.
 //
 // 5. SCRATCH INPUT (all other types):
-//    Full classify → verify factual (web search) → verify computational
+//    Predict the facts and problems this assignment needs → verify factual (web search) → verify computational
 //    (two method-diverse passes) → generate pipeline, same as LPG and AG.
 //
 // Test/Quiz capped at 20 questions. Teacher selects count before generating.
@@ -63,6 +63,11 @@ function getOutputFormat(type, questionCount) {
   };
   return map[type] || 'TITLE\nINSTRUCTIONS\n[Content]';
 }
+
+const FACT_RULE = 'For real people, places, events, things and measurements, use only the facts confirmed above, with any corrections noted. Do not add other specific real-world facts, dates or statistics. Never copy the word FLAGGED, NUANCE or INCORRECT into the assignment.';
+// The final number check recalculates every answer, so simple extra problems are safe.
+const MATH_RULE = 'Use the verified problems above with their EXACT numbers. If the assignment needs more problems, write new ones with simple made-up numbers and work each answer out carefully.';
+const MATH_RETRY = 'The problems above could not be confirmed two ways, so do not use them. Write simple textbook-style problems with easy numbers and work each answer out carefully.';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -185,7 +190,7 @@ Output: Either "NOTHING TO VERIFY" or list specific claims.`;
       if (/NOTHING TO VERIFY/i.test(classification)) {
         verificationBlock = 'No specific factual or computational claims detected for this short-form assignment type.';
         usageRule = 'Write a focused, grade-appropriate short-form assignment.';
-        verificationType = 'none';
+        verificationType = hasFactualContent ? 'claims-unchecked' : 'none';
       } else {
         verificationBlock = `Claims noted: ${classification}. Use only well-established facts for this short-form assignment.`;
         usageRule = 'Stick to well-established, clearly accurate content. Avoid specific statistics or dates unless certain.';
@@ -196,26 +201,31 @@ Output: Either "NOTHING TO VERIFY" or list specific claims.`;
     } else {
       verificationRan = true;
 
-      const classifyPrompt = `Read this content and identify every specific claim that could be checked for accuracy — regardless of subject area.
+      // The teacher often gives only a topic, so predict what the assignment will
+      // need and check it first. Otherwise the writer adds facts nobody looked up.
+      const classifyPrompt = `A teacher wants the classroom assignment described below. Before it is written, list the specific facts and worked problems it will need so they can be checked first — regardless of subject area.
 
-For each claim found, classify it as exactly one of:
-- FACTUAL: a real-world claim that could be looked up (historical event, scientific fact, named person, business or economic principle, statistic)
-- COMPUTATIONAL: a claim that requires a calculation or formula to verify (math, financial calculation, scientific formula, measurement conversion)
+ASSIGNMENT TYPE:
+${typeInstructions}
 
-If there is nothing checkable (purely skills-based content with no factual or numeric claims), say "NOTHING TO VERIFY."
+DETAILS FROM THE TEACHER:
+${contentForGen}${hasFactualContent ? '\n\nNOTE: The teacher asked for facts, dates, names and numbers to be verified. List the real-world facts this assignment should use, with their specific names, dates and values.' : ''}
 
-CONTENT:
-${contentForGen}${hasFactualContent ? '\n\nNOTE: Teacher flagged this content as containing specific facts, dates, names, or numbers.' : ''}
+Include every specific claim or number the teacher gave, plus the ones the assignment is likely to need. Classify each as exactly one of:
+- FACTUAL: a real-world claim that could be looked up (historical event, scientific fact, named person, business or economic principle, statistic, real measurement). State it in full, with its value.
+- COMPUTATIONAL: a specific problem that takes a calculation or formula, with its exact numbers (for example "a cyclist travels 45 km in 1.5 hours; find the speed")
 
-Output format, one line per claim:
+List at most 8 FACTUAL and 6 COMPUTATIONAL items, choosing the ones the assignment most needs. If it is purely skills-based and needs neither, say "NOTHING TO VERIFY."
+
+Output format, one line per item:
 FACTUAL: [claim]
 or
-COMPUTATIONAL: [claim]
+COMPUTATIONAL: [problem]
 or just: NOTHING TO VERIFY`;
 
       const classResult = await callAnthropic({
         model: CHECK_MODEL,
-        maxTokens: 1000,
+        maxTokens: 1500,
         prompt: classifyPrompt,
       });
 
@@ -227,14 +237,15 @@ or just: NOTHING TO VERIFY`;
       if (!hasFactual && !hasComputational) {
         verificationBlock = 'No specific factual or computational claims detected in this content.';
         usageRule = 'Write naturally for this topic and grade level.';
-        verificationType = 'none';
+        // Never say "no check was needed" when the teacher asked for one.
+        verificationType = hasFactualContent ? 'claims-unchecked' : 'none';
       } else {
         let compNotes = '';
 
         // ── FACTUAL VERIFICATION ──────────────────────────────────────
         let factsFailed = false;
         const checkFacts = async () => {
-          const factCheckPrompt = `The following claims were identified in lesson content and need verification via web search.
+          const factCheckPrompt = `The following are claims a classroom assignment will use. Verify each via web search.
 
 Check EVERY claim, but report concisely: do NOT explain or describe claims that are simply confirmed accurate. Only give detail on claims that are INCORRECT or that need an important NUANCE a teacher should know before presenting to students.
 
@@ -264,17 +275,15 @@ FLAGGED CLAIMS:
 
         // ── COMPUTATIONAL VERIFICATION (two method-diverse passes) ────
         const checkMath = async () => {
-          const solvePrompt = `Solve the computational content in this lesson, with brief working for each.
+          const solvePrompt = `Solve each problem below, with brief working for each. Use its EXACT numbers.
 
-Go back to the CONTENT below and find every SPECIFIC numeric scenario actually written in it. Solve each one using its EXACT original numbers.
-
-COMPUTATIONAL CLAIMS IDENTIFIED:
+PROBLEMS:
 ${claimsOf('COMPUTATIONAL', classification)}
 
-CONTENT (the authoritative source for exact numbers):
+DETAILS FROM THE TEACHER (if a number here differs, this one is right):
 ${contentForGen}
 
-For each individual numeric scenario, output EXACTLY these four lines, in this order, with no line ever left blank:
+For each problem, output EXACTLY these four lines, in this order, with no line ever left blank:
 Problem: [restate it with its EXACT original numbers]
 Method used: [name the method]
 Worked solution: [key steps only, two lines at most]
@@ -323,18 +332,18 @@ Result: CONFIRMED or INCORRECT (if incorrect, state the correct answer)`;
         if (hasFactual && hasComputational) {
           verificationBlock = `FACTUAL CLAIMS — VERIFIED:\n${factualNotes}\n\nCOMPUTATIONAL CLAIMS — ${computationalPassed ? 'VERIFIED (two independent methods agree)' : 'COULD NOT BE FULLY VERIFIED'}:\n${compNotes}`;
           usageRule = computationalPassed
-            ? 'Use ONLY the facts confirmed above and the EXACT verified numbers. Do not invent new factual claims or numeric examples.'
-            : 'Use ONLY the facts confirmed above. Computational examples could not be fully verified — use generic descriptions instead of specific numbers.';
+            ? `${FACT_RULE} ${MATH_RULE}`
+            : `${FACT_RULE} ${MATH_RETRY}`;
           verificationType = 'both';
         } else if (hasFactual) {
           verificationBlock = factualNotes;
-          usageRule = 'Use only verified facts. Write generically for anything not confirmed.';
+          usageRule = FACT_RULE;
           verificationType = 'facts';
         } else {
           verificationBlock = compNotes;
           usageRule = computationalPassed
-            ? 'Use EXACT verified numbers. Do not invent new examples.'
-            : 'Computational examples could not be confirmed — use simpler well-known examples or describe processes generically.';
+            ? MATH_RULE
+            : MATH_RETRY;
           verificationType = 'math';
         }
       }
